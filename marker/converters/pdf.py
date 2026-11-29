@@ -222,11 +222,22 @@ class PdfConverter(BaseConverter):
             document = DocumentBuilder(self.config)(
                 provider, layout_builder, line_builder, ocr_builder
             )
-        structure_builder_cls = self.resolve_dependencies(StructureBuilder)
-        structure_builder_cls(document)
+            # Office providers own a temporary PDF. Keep it available to any
+            # processor that renders a page lazily (tables, equations, debug).
+            structure_builder_cls = self.resolve_dependencies(StructureBuilder)
+            structure_builder_cls(document)
 
-        for processor in self.processor_list:
-            processor(document)
+            for processor in self.processor_list:
+                processor(document)
+
+            if getattr(provider, "temp_pdf_path", None):
+                # Renderers run after this method returns. Cache just the
+                # image-bearing pages before the provider removes its PDF.
+                image_types = (BlockTypes.Picture, BlockTypes.Figure, BlockTypes.Diagram)
+                if self.config.get("extract_images", True):
+                    for page in document.pages:
+                        if any(block.block_type in image_types for block in page.current_children):
+                            page.get_image(highres=True)
 
         return document
 

@@ -1,11 +1,11 @@
 import base64
 import os
 import tempfile
-import traceback
 
 from marker.logger import get_logger
 from marker.providers.pdf import PdfProvider
 from marker.providers.utils import safe_weasyprint_url_fetcher, validate_zip_archive
+from marker.util import assign_config
 
 logger = get_logger()
 
@@ -13,6 +13,18 @@ css = """
 @page {
     size: A4 landscape;
     margin: 1.5cm;
+}
+
+section.slide {
+    /* Each slide starts a page, including an otherwise empty slide. */
+    min-height: 1pt;
+    break-before: page;
+    page-break-before: always;
+}
+
+section.slide:first-child {
+    break-before: auto;
+    page-break-before: auto;
 }
 
 table {
@@ -44,6 +56,8 @@ class PowerPointProvider(PdfProvider):
     include_slide_number: bool = False
 
     def __init__(self, filepath: str, config=None):
+        # Apply provider options before rendering, including slide numbers.
+        assign_config(self, config)
         temp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
         self.temp_pdf_path = temp_pdf.name
         temp_pdf.close()
@@ -71,16 +85,25 @@ class PowerPointProvider(PdfProvider):
         self._cleanup_temp_pdf()
 
     def convert_pptx_to_pdf(self, filepath):
-        from weasyprint import CSS, HTML
-        from pptx import Presentation
-        from pptx.enum.shapes import MSO_SHAPE_TYPE
+        try:
+            from pptx import Presentation
+            from pptx.enum.shapes import MSO_SHAPE_TYPE
+            from weasyprint import CSS, HTML
+            from weasyprint.text.fonts import FontConfiguration
+        except ImportError as exc:
+            raise RuntimeError(
+                "PPTX support requires the full extra: pip install 'marker-pdf[full]' "
+                "(or uv sync --extra full)."
+            ) from exc
+
+        logger.info("Converting PPTX slides to PDF")
 
         pptx = Presentation(filepath)
 
         html_parts = []
 
         for slide_index, slide in enumerate(pptx.slides):
-            html_parts.append("<section>")
+            html_parts.append('<section class="slide">')
             if self.include_slide_number:
                 html_parts.append(f"<h2>Slide {slide_index + 1}</h2>")
 
@@ -113,12 +136,14 @@ class PowerPointProvider(PdfProvider):
 
         html = "\n".join(html_parts)
 
-        # We convert the HTML into a PDF
+        font_config = FontConfiguration()
         HTML(
             string=html,
             url_fetcher=safe_weasyprint_url_fetcher,
         ).write_pdf(
-            self.temp_pdf_path, stylesheets=[CSS(string=css), self.get_font_css()]
+            self.temp_pdf_path,
+            stylesheets=[CSS(string=css), self.get_font_css(font_config)],
+            font_config=font_config,
         )
 
     def _handle_group(self, group_shape) -> str:
@@ -196,9 +221,9 @@ class PowerPointProvider(PdfProvider):
                     html_parts.append(f"<{list_type}>")
 
                 # Build the bullet (li) text from all runs in the paragraph
-                p_text = "".join(run.text for run in paragraph.runs)
+                p_text = self._paragraph_html(paragraph)
                 if p_text:
-                    html_parts.append(f"<li>{self._escape_html(p_text)}</li>")
+                    html_parts.append(f"<li>{p_text}</li>")
 
             else:
                 # If we were in a list, we need to close it
@@ -209,18 +234,43 @@ class PowerPointProvider(PdfProvider):
 
                 # Now it's just a normal paragraph
                 # Gather the paragraph text from runs
-                p_text = "".join(run.text for run in paragraph.runs)
+                p_text = self._paragraph_html(paragraph)
                 if p_text:
                     # If we know it's a slide title, we can use <h3> or so
-                    html_parts.append(
-                        f"<{label_html_tag}>{self._escape_html(p_text)}</{label_html_tag}>"
-                    )
+                    html_parts.append(f"<{label_html_tag}>{p_text}</{label_html_tag}>")
 
         # If the text frame ended and we still have an open list, close it
         if list_open:
             html_parts.append(f"</{list_type}>")
 
         return "".join(html_parts)
+
+    def _paragraph_html(self, paragraph) -> str:
+        """Keep run formatting and explicit line breaks in slide text/cells."""
+        from pptx.oxml.ns import qn
+
+        runs = {run._r: run for run in paragraph.runs}
+        parts = []
+        for child in paragraph._p:
+            if child.tag == qn("a:br"):
+                parts.append("<br>")
+            elif child in runs:
+                run = runs[child]
+                text = self._escape_html(run.text)
+                if run.font.bold:
+                    text = f"<strong>{text}</strong>"
+                if run.font.italic:
+                    text = f"<em>{text}</em>"
+                if run.font.underline:
+                    text = f"<u>{text}</u>"
+                address = run.hyperlink.address
+                if address:
+                    text = f'<a href="{self._escape_html(address)}">{text}</a>'
+                parts.append(text)
+            elif child.tag == qn("a:fld"):
+                # Page-number/date fields have text but are not paragraph.runs.
+                parts.append(self._escape_html(child.findtext(qn("a:t")) or ""))
+        return "".join(parts)
 
     def _handle_image(self, shape) -> str:
         """
@@ -246,7 +296,16 @@ class PowerPointProvider(PdfProvider):
         for row in shape.table.rows:
             row_html = ["<tr>"]
             for cell in row.cells:
-                row_html.append(f"<td>{self._escape_html(cell.text)}</td>")
+                if cell.is_spanned:
+                    continue
+                span = ""
+                if cell.is_merge_origin:
+                    span = f' colspan="{cell.span_width}" rowspan="{cell.span_height}"'
+                content = "<br>".join(
+                    self._paragraph_html(paragraph)
+                    for paragraph in cell.text_frame.paragraphs
+                )
+                row_html.append(f"<td{span}>{content}</td>")
             row_html.append("</tr>")
             table_html.append("".join(row_html))
 

@@ -30,6 +30,30 @@ Marker converts documents to markdown, JSON, chunks, and HTML quickly and accura
 - Optionally boost accuracy with LLMs (and your own prompt)
 - Works on GPU, CPU, or MPS
 
+## Word and PowerPoint files
+
+Install the document providers with `uv sync --extra full` or
+`pip install 'marker-pdf[full]'`. WeasyPrint also needs its platform libraries
+(Pango and fonts); the Baseer Marker service image already includes them.
+
+```bash
+MODEL_BACKEND=chandra marker_single report.docx --mode balanced
+MODEL_BACKEND=chandra marker_single slides.pptx --mode balanced
+```
+
+DOCX and PPTX files are available through the CLI, viewer, API, and
+`PdfConverter`, using the same layout/OCR and rendering pipeline as PDFs.
+Word headings, paragraphs, tables, images, and explicit page breaks are
+converted to an intermediate PDF. PowerPoint keeps each slide on a separate
+page, including blank slides; text formatting, line breaks, and merged table
+cells are retained. These providers reflow content onto A4 pages, so their
+pagination/layout can differ from Microsoft Office. Slide numbers can be
+included with `{"include_slide_number": true}` in a configuration JSON file.
+
+Office dependencies load only when an Office file is opened. Conversion uses
+request-local temporary PDFs, which are removed on completion or failure;
+images needed for later rendering are cached before cleanup.
+
 ## Remote Chandra backend
 
 The `ashf/marker-chandra` backend is available here with `MODEL_BACKEND=chandra`.

@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import List, Optional, Dict
 
 from PIL import Image
@@ -59,16 +60,20 @@ class BaseProvider:
         pass
 
     @staticmethod
-    def get_font_css():
+    def get_font_css(font_config=None):
         from weasyprint import CSS
         from weasyprint.text.fonts import FontConfiguration
 
-        font_config = FontConfiguration()
+        from marker.providers.utils import safe_weasyprint_url_fetcher
+
+        if font_config is None:
+            font_config = FontConfiguration()
+        font_uri = Path(settings.FONT_PATH).resolve().as_uri()
         css = CSS(
             string=f"""
             @font-face {{
                 font-family: GoNotoCurrent-Regular;
-                src: url({settings.FONT_PATH});
+                src: url("{font_uri}");
                 font-display: swap;
             }}
             body {{
@@ -79,5 +84,6 @@ class BaseProvider:
             }}
             """,
             font_config=font_config,
+            url_fetcher=safe_weasyprint_url_fetcher,
         )
         return css

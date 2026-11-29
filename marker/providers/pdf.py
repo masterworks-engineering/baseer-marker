@@ -212,7 +212,7 @@ class PdfProvider(BaseProvider):
         return text
 
     def pdftext_extraction(self, doc: PdfDocument) -> ProviderPageLines:
-        page_lines: ProviderPageLines = {i: [] for i in self.page_range}
+        page_lines: ProviderPageLines = {}
         page_char_blocks = dictionary_output(
             self.filepath,
             page_range=self.page_range,

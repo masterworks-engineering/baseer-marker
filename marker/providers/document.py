@@ -18,12 +18,6 @@ css = """
     margin: 2cm;
 }
 
-.marker-page-break {
-    display: block;
-    break-after: page;
-    page-break-after: always;
-}
-
 img {
     max-width: 100%;
     max-height: 25cm;
@@ -85,36 +79,20 @@ class DocumentProvider(PdfProvider):
         self._cleanup_temp_pdf()
 
     def convert_docx_to_pdf(self, filepath: str):
-        try:
-            from weasyprint import CSS, HTML
-            import mammoth
-            from weasyprint.text.fonts import FontConfiguration
-        except ImportError as exc:
-            raise RuntimeError(
-                "DOCX support requires the full extra: pip install 'marker-pdf[full]' "
-                "(or uv sync --extra full)."
-            ) from exc
-
-        logger.info("Converting DOCX to PDF")
+        from weasyprint import CSS, HTML
+        import mammoth
 
         with open(filepath, "rb") as docx_file:
             # we convert the docx to HTML
-            result = mammoth.convert_to_html(
-                docx_file,
-                style_map="br[type='page'] => br.marker-page-break",
-                external_file_access=False,
-            )
+            result = mammoth.convert_to_html(docx_file)
             html = result.value
 
-            # Use one font configuration for the font CSS and the PDF writer.
-            font_config = FontConfiguration()
+            # We convert the HTML into a PDF
             HTML(
                 string=self._preprocess_base64_images(html),
                 url_fetcher=safe_weasyprint_url_fetcher,
             ).write_pdf(
-                self.temp_pdf_path,
-                stylesheets=[CSS(string=css), self.get_font_css(font_config)],
-                font_config=font_config,
+                self.temp_pdf_path, stylesheets=[CSS(string=css), self.get_font_css()]
             )
 
     @staticmethod

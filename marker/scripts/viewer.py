@@ -88,11 +88,7 @@ GROUP_CONTAINER_TYPES = {
 
 
 def _default_device_mode() -> str:
-    return (
-        "balanced"
-        if settings.MODEL_BACKEND == "chandra" or settings.TORCH_DEVICE_MODEL == "cuda"
-        else "fast"
-    )
+    return "balanced" if settings.TORCH_DEVICE_MODEL == "cuda" else "fast"
 
 
 def _parse_page_range_spec(spec: str, total_pages: int, max_pages: int) -> List[int]:
@@ -338,11 +334,6 @@ class ViewerEngine:
                     (getattr(provider, "page_lines", {}) or {}).get(n, [])
                 )
                 display_img = provider.get_images([n], dpi)[0].convert("RGB")
-                if getattr(provider, "temp_pdf_path", None):
-                    # Office PDFs are removed when the provider closes. The
-                    # viewer processes/renders this selected page afterwards.
-                    for page in document.pages:
-                        page.get_image(highres=True)
 
             t_pp0 = time.perf_counter()
             structure_builder_cls = converter.resolve_dependencies(StructureBuilder)

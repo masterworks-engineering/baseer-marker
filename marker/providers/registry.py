@@ -1,5 +1,3 @@
-import os
-
 import filetype
 import filetype.match as file_match
 from bs4 import BeautifulSoup
@@ -36,7 +34,7 @@ def load_extensions(doctype: str):
 
 
 def provider_from_ext(filepath: str):
-    ext = os.fspath(filepath).rsplit(".", 1)[-1].strip().lower()
+    ext = filepath.rsplit(".", 1)[-1].strip()
     if not ext:
         return PdfProvider
 

@@ -7,7 +7,8 @@ from typing import List, Optional, Sequence, Tuple, Union
 import cv2
 import numpy as np
 from PIL import Image
-from marker.remote.compat import BlockOCRResult, PageOCRResult, LayoutBox, LayoutResult
+from surya.layout.schema import LayoutBox, LayoutResult
+from surya.recognition.schema import BlockOCRResult, PageOCRResult
 
 # Mapping from indra_ocr layout labels to Surya/Marker canonical block labels
 INDRA_TO_SURYA_LABEL = {
